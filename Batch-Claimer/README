@@ -1,0 +1,221 @@
+# Airdrop Smart Contract
+
+A secure and efficient Clarity smart contract for distributing tokens to multiple recipients on the Stacks blockchain. Supports batch operations, Merkle proof verification, and comprehensive authorization management.
+
+## Features
+- **Batch Token Distribution**: Efficiently distribute tokens to multiple recipients in a single transaction
+- **Merkle Proof Verification**: Gas-efficient claiming system using Merkle trees
+- **Token Whitelist Security**: Only approved SIP-010 token contracts can be used
+- **Campaign Management**: Time-bounded campaigns with configurable duration
+- **Role-Based Access Control**: Owner and distributor authorization system
+- **Overflow Protection**: Built-in integer overflow checks for all calculations
+- **Emergency Controls**: Campaign pause functionality for security incidents
+
+## Contract Overview
+### Error Constants
+| Error Code | Description |
+|------------|-------------|
+| `u100` | Unauthorized owner access |
+| `u101` | Unauthorized distributor access |
+| `u102` | Invalid token amount |
+| `u103` | Insufficient contract balance |
+| `u104` | Airdrop already claimed |
+| `u105` | Campaign inactive |
+| `u106` | Invalid recipient principal |
+| `u107` | Batch size limit exceeded |
+| `u108` | Campaign expired |
+| `u109` | Invalid Merkle tree proof |
+| `u110` | Token transfer failed |
+| `u111` | Token contract not configured |
+| `u112` | Invalid duration |
+| `u113` | Invalid Merkle root |
+| `u114` | Invalid principal |
+| `u115` | Campaign already active |
+| `u116` | Integer overflow |
+| `u117` | Token not whitelisted |
+
+### Configuration Constants
+
+- **MAX-BATCH-PROCESSING-SIZE**: `u100` - Maximum recipients per batch allocation
+- **DISTRIBUTION-BATCH-LIMIT**: `u50` - Maximum recipients per distribution batch
+- **CAMPAIGN-DURATION-IN-BLOCKS**: `u144` - Default campaign duration (~24 hours)
+- **MIN-CAMPAIGN-DURATION**: `u1` - Minimum campaign duration
+- **MAX-CAMPAIGN-DURATION**: `u52560` - Maximum campaign duration (~1 year)
+- **MERKLE-PROOF-MAXIMUM-DEPTH**: `u10` - Maximum Merkle proof depth
+
+## Setup & Deployment
+
+### Prerequisites
+
+- [Clarinet](https://github.com/hirosystems/clarinet) installed
+- Stacks wallet with STX for deployment
+- SIP-010 compliant token contract
+
+### Deployment Steps
+
+1. **Clone and Setup**
+```bash
+git clone <repository-url>
+cd airdrop-contract
+clarinet check
+```
+
+2. **Deploy Contract**
+```bash
+clarinet deploy --testnet
+```
+
+3. **Whitelist Token Contract**
+```clarity
+(contract-call? .airdrop whitelist-token-contract 'SP000000000000000000002Q6VF78.token-contract)
+```
+
+4. **Initialize Campaign**
+```clarity
+(contract-call? .airdrop initialize-campaign
+  u1000000000000  ;; total allocation (1M tokens with 6 decimals)
+  u144            ;; duration in blocks
+  0x1234...       ;; Merkle root hash
+)
+```
+
+## Usage Guide
+### For Contract Owners
+
+#### 1. Whitelist a Token Contract
+```clarity
+(contract-call? .airdrop whitelist-token-contract .my-token)
+```
+
+#### 2. Initialize Campaign
+```clarity
+(contract-call? .airdrop initialize-campaign 
+  u10000000      ;; total allocation amount
+  u1440          ;; duration (approx 10 days)
+  0xabcd1234...  ;; Merkle root hash
+)
+```
+
+#### 3. Set Allocations (Batch)
+```clarity
+(contract-call? .airdrop set-allocations-batch
+  (list
+    {recipient: 'SP2J6ZY48GV1EZ5V2V5RB9MP66SW86PYKKNRV9EJ7, amount: u1000}
+    {recipient: 'SP1P72Z3704VMT3DMHPP2CB8TGQWGDBHD3RPR9GZS, amount: u2000}
+  )
+)
+```
+
+#### 4. Authorize Distributor
+```clarity
+(contract-call? .airdrop authorize-distributor 'SP...)
+```
+
+#### 5. Emergency Pause
+```clarity
+(contract-call? .airdrop emergency-pause-campaign)
+```
+
+#### 6. Withdraw Remaining Tokens
+```clarity
+(contract-call? .airdrop withdraw-remaining-tokens .my-token)
+```
+
+### For Users (Recipients)
+
+#### Method 1: Claim Tokens (Pre-allocated)
+```clarity
+(contract-call? .airdrop claim-tokens .token-contract)
+```
+
+#### Method 2: Claim with Merkle Proof
+```clarity
+(contract-call? .airdrop claim-tokens-with-proof
+  .token-contract
+  u5000  ;; amount to claim
+  (list 0xproof1 0xproof2 0xproof3...)  ;; Merkle proof
+)
+```
+
+### For Distributors
+#### Batch Distribution
+```clarity
+(contract-call? .airdrop distribute-tokens-batch
+  .token-contract
+  (list
+    {recipient: 'SP..., amount: u1000}
+    {recipient: 'SP..., amount: u2000}
+  )
+)
+```
+
+## Read-Only Functions
+### Get Campaign Status
+```clarity
+(contract-call? .airdrop get-campaign-status)
+;; Returns: {is-active, start-block, end-block, total-allocation, total-distributed, remaining-tokens}
+```
+
+### Check Allocation
+```clarity
+(contract-call? .airdrop get-allocation-for-recipient 'SP...)
+;; Returns: uint (amount allocated)
+```
+
+### Check Claim Status
+```clarity
+(contract-call? .airdrop has-recipient-claimed 'SP...)
+;; Returns: bool (true if claimed)
+```
+
+### Check Campaign Active
+```clarity
+(contract-call? .airdrop is-campaign-currently-active)
+;; Returns: bool
+```
+
+### Check Token Whitelist
+```clarity
+(contract-call? .airdrop is-token-whitelisted 'SP...token-contract)
+;; Returns: bool
+```
+
+### Get Remaining Allocation
+```clarity
+(contract-call? .airdrop get-remaining-allocation)
+;; Returns: uint
+```
+
+## Merkle Proof Generation
+
+To use the Merkle proof claiming method, you need to generate a Merkle tree off-chain:
+
+```javascript
+import { MerkleTree } from 'merkletreejs';
+import { keccak256 } from '@ethersproject/keccak256';
+
+// Create leaves from recipient data
+const leaves = recipients.map(r => 
+  keccak256(Buffer.concat([
+    Buffer.from(r.address),
+    Buffer.from(r.amount.toString())
+  ]))
+);
+
+// Generate Merkle tree
+const tree = new MerkleTree(leaves, keccak256, { sortPairs: true });
+const root = tree.getRoot();
+
+// Get proof for a specific recipient
+const leaf = leaves[0];
+const proof = tree.getProof(leaf);
+```
+
+## Security Features
+
+1. **Whitelist System**: Only approved token contracts can interact with the airdrop
+2. **Overflow Protection**: All arithmetic operations include overflow checks
+3. **Access Control**: Owner and distributor roles with separate permissions
+4. **Reentrancy Protection**: State updates before external calls
+5. **Input Validation**: All user inputs are validated before processing
+6. **Emergency Controls**: Owner can pause campaign at any time
